@@ -1,4 +1,4 @@
-# rbchords — Real Book style chord charts in LaTeX
+# rbchords: 'Real Book'-style chord charts in LaTeX
 
 Chord-only lead sheets with Real Book style chord symbols. Chords are placed on a beat grid inside each bar. The layout is shared, and you choose between two looks:
 
