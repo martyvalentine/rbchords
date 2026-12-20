@@ -1,0 +1,25 @@
+% rbchords-lilyjazz.sty -- Style A: LilyJAZZ Chord + LilyJAZZ Text
+% Needs lilyjazz-chord.otf and lilyjazz-text.otf in fonts/lilyjazz-chord/ and
+% fonts/lilyjazz-text/ next to the main .tex file
+% (github.com/OpenLilyPondFonts/lilyjazz, folder supplementary-files).
+\NeedsTeXFormat{LaTeX2e}
+\ProvidesPackage{rbchords-lilyjazz}[2026/12/20 v0.2 Real Book chords, LilyJAZZ style]
+\RequirePackage{rbchords-core}
+
+\newfontfamily\RBchordfamily{lilyjazz-chord.otf}[Path=fonts/lilyjazz-chord/]
+\newfontfamily\RBtextfamily{lilyjazz-text.otf}[Path=fonts/lilyjazz-text/]
+
+\renewcommand\RBrootfont{\RBchordfamily\LARGE}
+\renewcommand\RBsuffixfont{\RBchordfamily\large}
+\renewcommand\RBtextfont{\RBtextfamily}
+\renewcommand\RBsuffixraise{0.95ex}
+
+% LilyJAZZ Chord keeps its jazz symbols on ASCII keys
+\renewcommand\RBflat{{\RBchordfamily\symbol{"3E}}}    % >  -> flat
+\renewcommand\RBsharp{{\RBchordfamily\symbol{"3C}}}   % <  -> sharp
+\renewcommand\RBmaj{{\RBchordfamily\symbol{"5E}}}     % ^  -> triangle
+\renewcommand\RBhalfdim{{\RBchordfamily\symbol{"40}}} % @  -> half-diminished
+\renewcommand\RBdim{{\RBchordfamily\symbol{"B0}}}     % degree sign
+\renewcommand\RBminus{{\RBchordfamily -}}
+\renewcommand\RBslash{{\RBchordfamily /}}
+\renewcommand\RBrepeat{{\RBchordfamily\LARGE\symbol{"25}}}

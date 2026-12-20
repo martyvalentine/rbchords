@@ -1,0 +1,628 @@
+% rbchords-core.sty -- Real Book style chord charts: layout engine
+% Load one of the style packages (rbchords-lilyjazz / rbchords-petaluma),
+% which load this file and set fonts and symbols.
+\NeedsTeXFormat{LaTeX2e}
+\RequirePackage{expl3}
+\ProvidesExplPackage{rbchords-core}{2026/12/20}{0.11}{Real Book style chord charts}
+\RequirePackage{fontspec}
+\RequirePackage{graphicx}
+\RequirePackage{xcolor}
+
+% ------------------------------------------------------------------
+% Style hooks (redefined by the style packages)
+% ------------------------------------------------------------------
+\providecommand \RBrootfont   { \Large \sffamily }
+\providecommand \RBsuffixfont { \normalsize \sffamily }
+\providecommand \RBtextfont   { \sffamily }
+\providecommand \RBlabelfont  { \RBtextfont \large }
+\providecommand \RBformfont   { \RBtextfont \huge }
+\providecommand \RBsuffixraise{ 0.75ex }
+\providecommand \RBsixninefont { \small }
+\providecommand \RBflat    { $\flat$ }
+\providecommand \RBsharp   { $\sharp$ }
+\providecommand \RBmaj     { $\Delta$ }
+\providecommand \RBhalfdim { $\emptyset$ }
+\providecommand \RBdim     { $\circ$ }
+\providecommand \RBminus   { - }
+\providecommand \RBslash   { / }
+\providecommand \RBrepeat  { \RBrootfont \% }
+
+% ------------------------------------------------------------------
+% Settings
+% ------------------------------------------------------------------
+\int_new:N  \l__rb_beats_int
+\int_new:N  \l__rb_bpl_int
+\bool_new:N \l__rb_grid_bool
+\dim_new:N  \l__rb_height_dim
+\dim_new:N  \l__rb_depth_dim
+\dim_new:N  \l__rb_rowsep_dim
+\dim_new:N  \l__rb_pad_dim
+\dim_new:N  \l__rb_rule_dim
+\tl_new:N   \l__rb_gridcolor_tl
+
+% ------------------------------------------------------------------
+% Symbol styles: named, ordered lists of {find}{replace} pairs applied
+% to the chord suffix (not to the root or the bass note) before the
+% b # ^ h o - characters are turned into symbols.  Order matters:
+% replace 'maj' before 'm'.
+%   \RBnewsymbols{name}{ {find}{replace} {find}{replace} ... }
+% ------------------------------------------------------------------
+\prop_new:N \g__rb_schemes_prop
+\tl_new:N   \l__rb_symbols_tl
+\tl_new:N   \l__rb_scheme_tl
+\NewDocumentCommand \RBnewsymbols { m m }
+  { \prop_gput:Nnn \g__rb_schemes_prop {#1} {#2} }
+\msg_new:nnn { rbchords } { unknown-symbols }
+  { Unknown~symbols~style~'#1'.~Define~it~with~\token_to_str:N \RBnewsymbols. }
+
+\RBnewsymbols { as-typed } { }
+\RBnewsymbols { realbook }      % maj -> triangle, min/m -> minus, dim -> degree
+  { {maj}{\c_circumflex_str} {min}{-} {dim}{o} {m}{-} }
+\RBnewsymbols { mybook }        % like realbook, but minor stays 'm' (min -> m)
+  { {maj}{\c_circumflex_str} {min}{m} {dim}{o} }
+
+\cs_new_protected:Npn \__rb_apply_scheme:n #1
+  { \__rb_apply_pairs:nn #1 \q_recursion_tail \q_recursion_tail \q_recursion_stop }
+\cs_new_protected:Npn \__rb_apply_pairs:nn #1#2
+  {
+    \quark_if_recursion_tail_stop:n {#1}
+    \tl_replace_all:Nnn \l__rb_rest_tl {#1} {#2}
+    \__rb_apply_pairs:nn
+  }
+
+\keys_define:nn { rbchords }
+  {
+    beats         .int_set:N  = \l__rb_beats_int ,
+    beats         .initial:n  = 4 ,
+    bars-per-line .int_set:N  = \l__rb_bpl_int ,
+    bars-per-line .initial:n  = 4 ,
+    grid          .bool_set:N = \l__rb_grid_bool ,
+    grid          .initial:n  = true ,
+    grid-color    .tl_set:N   = \l__rb_gridcolor_tl ,
+    grid-color    .initial:n  = black!30 ,
+    row-height    .dim_set:N  = \l__rb_height_dim ,
+    row-height    .initial:n  = 0.95cm ,
+    row-depth     .dim_set:N  = \l__rb_depth_dim ,
+    row-depth     .initial:n  = 0.35cm ,
+    row-sep       .dim_set:N  = \l__rb_rowsep_dim ,
+    row-sep       .initial:n  = 4pt ,
+    padding       .dim_set:N  = \l__rb_pad_dim ,
+    padding       .initial:n  = 5pt ,
+    barline       .dim_set:N  = \l__rb_rule_dim ,
+    barline       .initial:n  = 0.7pt ,
+    symbols       .code:n     =
+      {
+        \prop_if_in:NnTF \g__rb_schemes_prop {#1}
+          { \tl_set:Nn \l__rb_symbols_tl {#1} }
+          { \msg_error:nnn { rbchords } { unknown-symbols } {#1} }
+      } ,
+    symbols       .initial:n  = as-typed ,
+  }
+\NewDocumentCommand \RBsetup { m } { \keys_set:nn { rbchords } {#1} }
+
+\msg_new:nnn { rbchords } { beats }
+  { Bar~'#1'~has~#2~slots,~which~does~not~divide~#3~beats.~
+    Pad~it~with~'.'~for~empty~beats. }
+
+% ------------------------------------------------------------------
+% Chord symbols:  root [b|#] suffix [/bass]
+%   in the suffix:  b = flat   # = sharp   ^ = major triangle
+%                   h = half-diminished    o = diminished   - = minor
+% ------------------------------------------------------------------
+\tl_new:N  \l__rb_root_tl
+\tl_new:N  \l__rb_rest_tl
+\tl_new:N  \l__rb_main_tl
+\tl_new:N  \l__rb_bass_tl
+\tl_new:N  \l__rb_head_tl
+\seq_new:N \l__rb_slash_seq
+
+\cs_new_protected:Npn \__rb_suffix_char:n #1
+  {
+    \str_case_e:nnF {#1}
+      {
+        { b }               { \RBflat }
+        { \c_hash_str }     { \RBsharp }
+        { \c_circumflex_str } { \RBmaj }
+        { h }               { \RBhalfdim }
+        { o }               { \RBdim }
+        { - }               { \RBminus }
+      }
+      {#1}
+  }
+
+% root (+ accidental) and remainder
+\cs_new_protected:Npn \__rb_split_root:n #1
+  {
+    \tl_set:Nn \l__rb_rest_tl {#1}
+    \tl_set:Nx \l__rb_root_tl { \tl_head:N \l__rb_rest_tl }
+    \tl_set:Nx \l__rb_rest_tl { \tl_tail:N \l__rb_rest_tl }
+    \tl_set:Nx \l__rb_head_tl { \tl_head:N \l__rb_rest_tl }
+    \str_if_eq:VnTF \l__rb_head_tl { b }
+      {
+        \tl_put_right:Nn \l__rb_root_tl { \RBflat }
+        \tl_set:Nx \l__rb_rest_tl { \tl_tail:N \l__rb_rest_tl }
+      }
+      {
+        \str_if_eq:VVT \l__rb_head_tl \c_hash_str
+          {
+            \tl_put_right:Nn \l__rb_root_tl { \RBsharp }
+            \tl_set:Nx \l__rb_rest_tl { \tl_tail:N \l__rb_rest_tl }
+          }
+      }
+  }
+
+% 6 up, slash, 9 down, like a fraction (six-nine=diagonal)
+\cs_new_protected:Npn \__rb_sixnine_diag:
+  {
+    \raisebox { 0.45ex } { \RBsixninefont 6 }
+    \kern -0.05em \RBslash \kern -0.05em
+    \raisebox { -0.55ex } { \RBsixninefont 9 }
+  }
+
+\cs_new_protected:Npn \__rb_chord:n #1
+  {
+    \group_begin:
+    % a '/' followed by a note name (A-G) introduces the bass note;
+    % any other '/' (as in 6/9) belongs to the suffix
+    \seq_set_split:Nnn \l__rb_slash_seq { / } {#1}
+    \seq_pop_left:NN \l__rb_slash_seq \l__rb_main_tl
+    \tl_clear:N \l__rb_bass_tl
+    \seq_map_inline:Nn \l__rb_slash_seq
+      {
+        \tl_if_empty:NTF \l__rb_bass_tl
+          {
+            \str_case_e:nnTF { \tl_head:n {##1} }
+              { {A}{} {B}{} {C}{} {D}{} {E}{} {F}{} {G}{} }
+              { \tl_set:Nn \l__rb_bass_tl {##1} }
+              { \tl_put_right:Nn \l__rb_main_tl { / ##1 } }
+          }
+          { \tl_put_right:Nn \l__rb_bass_tl { / ##1 } }
+      }
+    \exp_args:NV \__rb_split_root:n \l__rb_main_tl
+    { \RBrootfont \l__rb_root_tl }
+    \exp_args:NNV \prop_get:NnNT \g__rb_schemes_prop \l__rb_symbols_tl \l__rb_scheme_tl
+      { \exp_args:NV \__rb_apply_scheme:n \l__rb_scheme_tl }
+    \bool_if:NT \l__rb_diagonal_bool
+      { \tl_replace_all:Nnn \l__rb_rest_tl { 6/9 } { \__rb_sixnine_diag: } }
+    \tl_if_empty:NF \l__rb_rest_tl
+      {
+        \raisebox { \RBsuffixraise }
+          { \RBsuffixfont
+            \tl_map_inline:Nn \l__rb_rest_tl { \__rb_suffix_char:n {##1} } }
+      }
+    \tl_if_empty:NF \l__rb_bass_tl
+      {
+        \exp_args:NV \__rb_split_root:n \l__rb_bass_tl
+        { \RBsuffixfont \RBslash } { \RBrootfont \l__rb_root_tl }
+      }
+    \group_end:
+  }
+\NewDocumentCommand \RBchord { m } { \__rb_chord:n {#1} }
+
+% ------------------------------------------------------------------
+% More settings: shrinking and header
+% ------------------------------------------------------------------
+\fp_new:N \l__rb_minscale_fp
+\bool_new:N \l__rb_diagonal_bool
+\bool_new:N \l__rb_shrinkbar_bool
+\fp_new:N \l__rb_barscale_fp
+\tl_new:N \l__rb_composer_tl
+\tl_new:N \l__rb_style_tl
+\tl_new:N \l__rb_key_tl
+\tl_new:N \l__rb_subtitle_tl
+\tl_new:N \l__rb_origkey_tl
+\keys_define:nn { rbchords }
+  {
+    min-scale .fp_set:N  = \l__rb_minscale_fp ,
+    min-scale .initial:n = 0.6 ,
+    shrink    .choice: ,
+    shrink / bar   .code:n = \bool_set_true:N  \l__rb_shrinkbar_bool ,
+    shrink / chord .code:n = \bool_set_false:N \l__rb_shrinkbar_bool ,
+    shrink    .initial:n = bar ,
+    six-nine  .choice: ,
+    six-nine / inline   .code:n = \bool_set_false:N \l__rb_diagonal_bool ,
+    six-nine / diagonal .code:n = \bool_set_true:N  \l__rb_diagonal_bool ,
+    six-nine  .initial:n = inline ,
+  }
+\keys_define:nn { rbchords / header }
+  {
+    composer .tl_set:N = \l__rb_composer_tl ,
+    style    .tl_set:N = \l__rb_style_tl ,
+    key      .tl_set:N = \l__rb_key_tl ,
+    subtitle .tl_set:N = \l__rb_subtitle_tl ,
+    original-key .tl_set:N = \l__rb_origkey_tl ,
+  }
+
+% ------------------------------------------------------------------
+% Bar lines
+%   n = normal   d = double   s = start repeat   e = end repeat
+%   x = end + start repeat    f = final
+% ------------------------------------------------------------------
+\dim_new:N  \l__rb_barwd_dim
+\dim_new:N  \l__rb_inner_dim
+\dim_new:N  \l__rb_slot_dim
+\dim_new:N  \l__rb_beatwd_dim
+\dim_new:N  \l__rb_avail_dim
+\int_new:N  \l__rb_n_int
+\int_new:N  \l__rb_span_int
+\bool_new:N \l__rb_go_bool
+\seq_new:N  \l__rb_items_seq
+\seq_new:N  \l__rb_parsed_seq
+\seq_new:N  \l__rb_tok_seq
+\tl_new:N   \l__rb_bar_tl
+\tl_new:N   \l__rb_item_tl
+\tl_new:N   \l__rb_pending_tl
+\tl_new:N   \l__rb_endtype_tl
+\box_new:N  \l__rb_line_box
+\box_new:N  \l__rb_end_box
+
+\cs_new_protected:Npn \__rb_thin:
+  { \vrule height \l__rb_height_dim depth \l__rb_depth_dim width \l__rb_rule_dim }
+\cs_new_protected:Npn \__rb_thick:
+  { \vrule height \l__rb_height_dim depth \l__rb_depth_dim width 2.4pt }
+\cs_new_protected:Npn \__rb_dots:
+  {
+    \hbox:n
+      {
+        \hbox_overlap_right:n
+          {
+            \raisebox
+              { \dim_eval:n { (\l__rb_height_dim - \l__rb_depth_dim) / 2 + 0.17cm - 2.3pt } }
+              { \normalfont \textbullet }
+          }
+        \raisebox
+          { \dim_eval:n { (\l__rb_height_dim - \l__rb_depth_dim) / 2 - 0.17cm - 2.3pt } }
+          { \normalfont \textbullet }
+      }
+  }
+\cs_new_protected:Npn \__rb_line:n #1
+  {
+    \str_case:nn {#1}
+      {
+        { n } { \__rb_thin: }
+        { d } { \__rb_thin: \kern 2pt \__rb_thin: }
+        { s } { \__rb_thick: \kern 2pt \__rb_thin: \kern 2pt \__rb_dots: }
+        { e } { \__rb_dots: \kern 2pt \__rb_thin: \kern 2pt \__rb_thick: }
+        { x } { \__rb_dots: \kern 2pt \__rb_thin: \kern 1.5pt \__rb_thick:
+                \kern 1.5pt \__rb_thin: \kern 2pt \__rb_dots: }
+        { f } { \__rb_thin: \kern 2pt \__rb_thick: }
+      }
+  }
+
+% faint beat ticks along the bottom of the bar
+\cs_new_protected:Npn \__rb_grid:
+  {
+    \bool_if:NT \l__rb_grid_bool
+      {
+        \hbox_overlap_right:n
+          {
+            \hspace{\l__rb_pad_dim}
+            \int_step_inline:nn { \l__rb_beats_int }
+              {
+                \hbox_to_wd:nn { \l__rb_beatwd_dim }
+                  {
+                    \color{\l__rb_gridcolor_tl}
+                    \vrule height \dim_eval:n { -\l__rb_depth_dim + 4pt }
+                           depth \dim_eval:n { \l__rb_depth_dim - 1pt } width 0.5pt
+                    \hss
+                  }
+              }
+          }
+      }
+  }
+
+% ------------------------------------------------------------------
+% Fitting: a chord may use its own slot, every following empty '.'
+% slot, and -- if it is the last chord in the bar -- the right padding.
+% Only if it is still too wide is it scaled down, never below min-scale.
+% ------------------------------------------------------------------
+\box_new:N \l__rb_chord_box
+\cs_new_protected:Npn \__rb_span:n #1
+  {
+    \int_set:Nn \l__rb_span_int { 1 }
+    \bool_set_true:N \l__rb_go_bool
+    \bool_while_do:Nn \l__rb_go_bool
+      {
+        \int_compare:nNnTF { #1 + \l__rb_span_int } > { \l__rb_n_int }
+          { \bool_set_false:N \l__rb_go_bool }
+          {
+            \str_if_eq:eeTF
+              { \seq_item:Nn \l__rb_tok_seq { #1 + \l__rb_span_int } } { . }
+              { \int_incr:N \l__rb_span_int }
+              { \bool_set_false:N \l__rb_go_bool }
+          }
+      }
+    \dim_set:Nn \l__rb_avail_dim { \l__rb_span_int \l__rb_slot_dim - 3pt }
+    \int_compare:nNnT { #1 + \l__rb_span_int - 1 } = { \l__rb_n_int }
+      { \dim_add:Nn \l__rb_avail_dim { \l__rb_pad_dim - 1pt } }
+  }
+
+% scale factor one chord would need (1 if it fits), not limited by min-scale
+\cs_new_protected:Npn \__rb_need_scale:nn #1#2   % #1 = index, #2 = chord
+  {
+    \__rb_span:n {#1}
+    \hbox_set:Nn \l__rb_chord_box { \__rb_chord:n {#2} }
+    \fp_set:Nn \l_tmpa_fp { 1 }
+    \dim_compare:nNnT { \box_wd:N \l__rb_chord_box } > { \l__rb_avail_dim }
+      {
+        \fp_set:Nn \l_tmpa_fp
+          { \dim_to_fp:n { \l__rb_avail_dim } / \dim_to_fp:n { \box_wd:N \l__rb_chord_box } }
+      }
+  }
+
+% shrink=bar: one factor for the whole bar = what its tightest chord needs
+\cs_new_protected:Npn \__rb_bar_scale:
+  {
+    \fp_set:Nn \l__rb_barscale_fp { 1 }
+    \seq_map_indexed_inline:Nn \l__rb_tok_seq
+      {
+        \str_case_e:nnF {##2}
+          { { . } { } { \c_percent_str } { } }
+          {
+            \__rb_need_scale:nn {##1} {##2}
+            \fp_set:Nn \l__rb_barscale_fp { min ( \l__rb_barscale_fp , \l_tmpa_fp ) }
+          }
+      }
+    \fp_set:Nn \l__rb_barscale_fp { max ( \l__rb_minscale_fp , \l__rb_barscale_fp ) }
+  }
+
+\cs_new_protected:Npn \__rb_fit_chord:nn #1#2   % #1 = index, #2 = chord
+  {
+    \__rb_need_scale:nn {#1} {#2}
+    \bool_if:NTF \l__rb_shrinkbar_bool
+      { \fp_set_eq:NN \l_tmpa_fp \l__rb_barscale_fp }
+      { \fp_set:Nn \l_tmpa_fp { max ( \l__rb_minscale_fp , \l_tmpa_fp ) } }
+    \fp_compare:nNnT { \l_tmpa_fp } < { 1 }
+      { \box_scale:Nnn \l__rb_chord_box { \l_tmpa_fp } { \l_tmpa_fp } }
+    \box_use:N \l__rb_chord_box
+  }
+
+% one bar: #1 = left bar-line type, #2 = contents
+\cs_new_protected:Npn \__rb_bar:nn #1#2
+  {
+    \tl_set:Nn \l__rb_bar_tl {#2}
+    \tl_replace_all:Nnn \l__rb_bar_tl { ~ } { , }
+    \exp_args:NNnV \seq_set_split:Nnn \l__rb_tok_seq { , } \l__rb_bar_tl
+    \seq_remove_all:Nn \l__rb_tok_seq { }
+    \int_set:Nn \l__rb_n_int { \seq_count:N \l__rb_tok_seq }
+    \int_compare:nNnT \l__rb_n_int = 0
+      { \seq_put_right:Nn \l__rb_tok_seq { . } \int_set:Nn \l__rb_n_int { 1 } }
+    \int_compare:nNnF { \int_mod:nn { \l__rb_beats_int } { \l__rb_n_int } } = 0
+      {
+        \msg_error:nnxxx { rbchords } { beats }
+          { \tl_to_str:n {#2} } { \int_use:N \l__rb_n_int } { \int_use:N \l__rb_beats_int }
+      }
+    \hbox_set:Nn \l__rb_line_box { \__rb_line:n {#1} }
+    \dim_set:Nn \l__rb_inner_dim
+      { \l__rb_barwd_dim - \box_wd:N \l__rb_line_box - 2\l__rb_pad_dim }
+    \dim_set:Nn \l__rb_slot_dim  { \l__rb_inner_dim / \l__rb_n_int }
+    \dim_set:Nn \l__rb_beatwd_dim { \l__rb_inner_dim / \l__rb_beats_int }
+    \bool_if:NT \l__rb_shrinkbar_bool { \__rb_bar_scale: }
+    \hbox_to_wd:nn { \l__rb_barwd_dim }
+      {
+        \box_use:N \l__rb_line_box
+        \__rb_grid:
+        \hspace{\l__rb_pad_dim}
+        \seq_map_indexed_inline:Nn \l__rb_tok_seq
+          {
+            \hbox_to_wd:nn { \l__rb_slot_dim }
+              {
+                \str_case_e:nnF {##2}
+                  {
+                    { . }              { }
+                    { \c_percent_str } { \hfil \RBrepeat \hfil }
+                  }
+                  { \__rb_fit_chord:nn {##1} {##2} \hss }
+              }
+          }
+        \hss
+      }
+  }
+
+% ------------------------------------------------------------------
+% Parse a row into bars with their left bar lines.
+%   |   bar line        ||  double bar       |:  start repeat
+%   :|  end repeat      :|: end + start repeat
+% A '|' at the very start or end of the row is optional.
+% ------------------------------------------------------------------
+\cs_new_protected:Npn \__rb_set_pending:n #1
+  {
+    % combine with what is already pending:
+    %   e + s -> x,  s + e -> x,  a repeat sign wins over a double bar
+    \tl_set:Nx \l_tmpa_tl { \l__rb_pending_tl #1 }
+    \str_case_e:nnF { \l_tmpa_tl }
+      {
+        { es } { \tl_set:Nn \l__rb_pending_tl { x } }
+        { se } { \tl_set:Nn \l__rb_pending_tl { x } }
+        { ed } { }
+        { sd } { }
+        { xd } { }
+        { xs } { }
+        { xe } { }
+      }
+      { \tl_set:Nn \l__rb_pending_tl {#1} }
+  }
+
+\str_new:N \l__rb_raw_str
+\bool_new:N \l__rb_startrep_bool
+\bool_new:N \l__rb_endrep_bool
+
+% Spaces are kept while splitting, so that
+%   ||       (nothing between the bars)  = double bar
+%   |   |    (only spaces between)      = an empty bar
+%   |: ...   (':' right after the bar)  = start repeat
+%   ... :|   (':' right before the bar) = end repeat
+\cs_new_protected:Npn \__rb_parse_row:n #1
+  {
+    \seq_clear:N \l__rb_parsed_seq
+    \seq_set_split_keep_spaces:Nnn \l__rb_items_seq { | } {#1}
+    % optional '|' at the very start or end of the row
+    \seq_get_left:NN \l__rb_items_seq \l__rb_item_tl
+    \tl_trim_spaces:N \l__rb_item_tl
+    \tl_if_empty:NT \l__rb_item_tl { \seq_pop_left:NN \l__rb_items_seq \l__rb_item_tl }
+    \seq_get_right:NN \l__rb_items_seq \l__rb_item_tl
+    \tl_trim_spaces:N \l__rb_item_tl
+    \tl_if_empty:NT \l__rb_item_tl { \seq_pop_right:NN \l__rb_items_seq \l__rb_item_tl }
+    \tl_set:Nn \l__rb_pending_tl { n }
+    \seq_map_inline:Nn \l__rb_items_seq
+      {
+        \str_set:Nn \l__rb_raw_str {##1}
+        \tl_set:Nn \l__rb_item_tl {##1}
+        \tl_trim_spaces:N \l__rb_item_tl
+        \str_if_empty:NTF \l__rb_raw_str
+          { \__rb_set_pending:n { d } }      % '||'
+          {
+            \bool_set_false:N \l__rb_startrep_bool
+            \bool_set_false:N \l__rb_endrep_bool
+            \str_if_eq:eeT { \str_item:Nn \l__rb_raw_str { -1 } } { : }
+              { \bool_set_true:N \l__rb_endrep_bool }
+            \str_if_eq:eeT { \str_head:N \l__rb_raw_str } { : }
+              {
+                % a lone ':' between two bars counts as ':|'
+                \int_compare:nNnF { \str_count:N \l__rb_raw_str } = { 1 }
+                  { \bool_set_true:N \l__rb_startrep_bool }
+              }
+            \bool_if:NT \l__rb_startrep_bool
+              {
+                \__rb_set_pending:n { s }
+                \tl_set:Nx \l__rb_item_tl { \tl_tail:N \l__rb_item_tl }
+                \tl_trim_spaces:N \l__rb_item_tl
+              }
+            \bool_if:NT \l__rb_endrep_bool
+              {
+                \tl_set:Nx \l__rb_item_tl { \tl_range:Nnn \l__rb_item_tl { 1 } { -2 } }
+                \tl_trim_spaces:N \l__rb_item_tl
+              }
+            \seq_put_right:Nx \l__rb_parsed_seq
+              { { \l__rb_pending_tl } { \exp_not:V \l__rb_item_tl } }
+            \tl_set:Nn \l__rb_pending_tl { n }
+            \bool_if:NT \l__rb_endrep_bool { \tl_set:Nn \l__rb_pending_tl { e } }
+          }
+      }
+    \tl_set_eq:NN \l__rb_endtype_tl \l__rb_pending_tl
+  }
+
+% \RBrow[label]<options>{bar | bar | bar | bar}
+%   \RBrow* ends with a final double bar; <options> apply to this row only
+\NewDocumentCommand \RBrow { s o d<> m }
+  {
+    \par \group_begin:
+    \IfValueT {#3} { \keys_set:nn { rbchords } {#3} }
+    \noindent
+    \__rb_parse_row:n {#4}
+    \IfBooleanT {#1}
+      { \str_if_eq:VnT \l__rb_endtype_tl { n } { \tl_set:Nn \l__rb_endtype_tl { f } } }
+    \hbox_set:Nn \l__rb_end_box { \exp_args:NV \__rb_line:n \l__rb_endtype_tl }
+    \dim_set:Nn \l__rb_barwd_dim
+      { ( \linewidth - \box_wd:N \l__rb_end_box - 0.5pt ) / \l__rb_bpl_int }
+    \IfValueT {#2}
+      { \hbox_overlap_left:n { \RBlabelbox {#2} \hspace{6pt} } }
+    \seq_map_inline:Nn \l__rb_parsed_seq { \__rb_bar:nn ##1 }
+    \box_use:N \l__rb_end_box
+    \par \vspace{\l__rb_rowsep_dim}
+    \group_end:
+  }
+
+% ------------------------------------------------------------------
+% Section boxes and road map
+%   \RBlabelbox{A}                     a boxed section label in text
+%   \RBform[Then:]{A, B, A, C (ad lib)} a line of boxed labels; text in
+%                                       parentheses stays plain text
+% ------------------------------------------------------------------
+\seq_new:N \l__rb_form_seq
+\seq_new:N \l__rb_formitem_seq
+\tl_new:N  \l__rb_formlabel_tl
+\NewDocumentCommand \RBlabelbox { m } { \fbox { \RBlabelfont #1 } }
+
+\cs_new_protected:Npn \__rb_form_item:n #1
+  {
+    \seq_set_split:Nnn \l__rb_formitem_seq { ( } {#1}
+    \seq_pop_left:NN \l__rb_formitem_seq \l__rb_formlabel_tl
+    \tl_trim_spaces:N \l__rb_formlabel_tl
+    \tl_if_empty:NF \l__rb_formlabel_tl { \fbox { \RBformfont \l__rb_formlabel_tl } }
+    \seq_if_empty:NF \l__rb_formitem_seq
+      { ~ ( \seq_use:Nn \l__rb_formitem_seq { ( } }
+  }
+
+\NewDocumentCommand \RBform { o m }
+  {
+    \par \vspace { \l__rb_rowsep_dim } \noindent
+    {
+      \RBformfont
+      \IfValueT {#1} { #1 \quad }
+      \seq_set_split:Nnn \l__rb_form_seq { , } {#2}
+      \seq_remove_all:Nn \l__rb_form_seq { }
+      \seq_map_indexed_inline:Nn \l__rb_form_seq
+        {
+          \int_compare:nNnT {##1} > { 1 } { \quad }
+          \__rb_form_item:n {##2}
+        }
+    }
+    \par
+  }
+
+% Inside a chart environment # ^ % are plain characters, so you can
+% type  F#h7  C^7  and  %  (bar repeat) directly.
+\NewDocumentEnvironment { chart } { o }
+  {
+    \par \group_begin:
+    \IfValueT {#1} { \keys_set:nn { rbchords } {#1} }
+    \char_set_catcode_other:N \#
+    \char_set_catcode_other:N \^
+    \char_set_catcode_other:N \%
+    \setlength{\parskip}{0pt}
+  }
+  { \group_end: \par }
+
+% ------------------------------------------------------------------
+% Header
+%   \RBtitle[composer=..., style=..., key=..., subtitle=...]{Title}
+%   (the old form \RBtitle{Title}[Style] still works)
+% ------------------------------------------------------------------
+\cs_new_protected:Npn \__rb_key_text:n #1
+  {
+    \group_begin:
+    \__rb_split_root:n {#1}
+    \l__rb_root_tl \l__rb_rest_tl
+    \group_end:
+  }
+
+\NewDocumentCommand \RBtitle { }
+  { \group_begin: \char_set_catcode_other:N \# \__rb_title:w }
+
+\NewDocumentCommand \__rb_title:w { o m o }
+  {
+    \IfValueT {#1} { \keys_set:nn { rbchords / header } {#1} }
+    \IfValueT {#3} { \tl_set:Nn \l__rb_style_tl {#3} }
+    \par \noindent
+    \makebox[\linewidth][c] { \RBtextfont \Huge #2 }
+    \par
+    \tl_if_empty:NF \l__rb_subtitle_tl
+      {
+        \vspace{2pt} \noindent
+        \makebox[\linewidth][c] { \RBtextfont \large \l__rb_subtitle_tl } \par
+      }
+    \vspace{4pt} \noindent
+    {
+      \RBtextfont \large
+      \tl_if_empty:NF \l__rb_style_tl { ( \l__rb_style_tl ) }
+      \tl_if_empty:NF \l__rb_key_tl
+        {
+          \tl_if_empty:NF \l__rb_style_tl { \quad }
+          Key: ~ \exp_args:NV \__rb_key_text:n \l__rb_key_tl
+        }
+      \tl_if_empty:NF \l__rb_origkey_tl
+        {
+          \tl_if_empty:NTF \l__rb_key_tl
+            {
+              \tl_if_empty:NF \l__rb_style_tl { \quad }
+              Original ~ key: ~ \exp_args:NV \__rb_key_text:n \l__rb_origkey_tl
+            }
+            { ~ ( orig. ~ \exp_args:NV \__rb_key_text:n \l__rb_origkey_tl ) }
+        }
+      \hfill
+      \tl_if_empty:NF \l__rb_composer_tl { \l__rb_composer_tl }
+    }
+    \par \vspace{14pt}
+    \group_end:
+  }

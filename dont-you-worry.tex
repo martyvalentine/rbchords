@@ -1,0 +1,40 @@
+% Don't You Worry 'Bout a Thing -- Stevie Wonder
+% Chord chart, version 1
+\documentclass[11pt]{article}
+\usepackage[a4paper,margin=2cm]{geometry}
+\pagestyle{empty}
+
+\usepackage{rbchords-lilyjazz}
+% \usepackage{rbchords-petaluma}
+
+\RBsetup{symbols=mybook, six-nine=diagonal}
+
+\begin{document}
+
+\RBtitle[composer=Stevie Wonder, style=Latin Soul, key=C#m, original-key=Ebm]{Don't You Worry 'Bout a Thing}
+
+% (Comments must stay outside the chart environment: inside it, % is the
+% bar-repeat sign.)
+
+\begin{chart}[shrink=chord]
+\RBrow[Intro]{ |: C#m  G#(+5) | C#m  G#(+5)sus2 | C#m  G#(+5) | C#m  G#(+5)sus2 :| }
+\vspace{6pt}
+\RBrow[A]{ C#m  G#(+5) | C#m7  F#7 | Bm7  E11 | A6  G#7(+5)/D }
+\RBrow{    C#m  G#(+5) | C#m7  F#7 | Bm7  E11 | A6  G#7(+5)/D }
+\vspace{6pt}
+\RBrow[B']{ E           | E9        | G#m7     | Amaj7 }
+\RBrow{    F#maj7      | A/B       | E        | G#7(+5) }
+\vspace{6pt}
+\RBrow[A]{ C#m  G#(+5) | C#m7  F#7 | Bm7  E11 | A6  G#7(+5)/D }
+\RBrow{    C#m  G#(+5) | C#m7  F#7 | Bm7  E11 | A6  G#7(+5)/D }
+\vspace{6pt}
+\RBrow[B]{ E           | E9        | G#m7     | Amaj7 }
+\RBrow{    F#maj7      | A/B       }
+\RBrow<min-scale=0.5>{ |: Esus4 E D#sus4 D# | Dsus4 D C#sus4 C# | Csus4 C  Bsus4 B | E6/9   :| }
+\vspace{6pt}
+\RBrow[C]{ |: C#m  G#(+5) | C#m  G#(+5)sus2 | Dmaj7(#11)     |   %    :| }
+\vspace{18pt}
+\RBform[Then:]{ A, B, A, C (ad lib) }
+\end{chart}
+
+\end{document}

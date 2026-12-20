@@ -1,0 +1,24 @@
+% rbchords-petaluma.sty -- Style B: Petaluma Script + Petaluma symbols
+% Needs PetalumaScript.otf and Petaluma.otf in fonts/petaluma/ next to the
+% main .tex file (github.com/steinbergmedia/petaluma, folder redist/otf).
+\NeedsTeXFormat{LaTeX2e}
+\ProvidesPackage{rbchords-petaluma}[2026/12/20 v0.2 Real Book chords, Petaluma style]
+\RequirePackage{rbchords-core}
+
+\newfontfamily\RBchordfamily{PetalumaScript.otf}[Path=fonts/petaluma/]
+\newfontfamily\RBsymfamily{Petaluma.otf}[Path=fonts/petaluma/]   % SMuFL music font, chord-symbol range
+
+\renewcommand\RBrootfont{\RBchordfamily\LARGE}
+\renewcommand\RBsuffixfont{\RBchordfamily\large}
+\renewcommand\RBtextfont{\RBchordfamily}
+\renewcommand\RBsuffixraise{1ex}
+
+\newcommand\RBsym[1]{\kern0.06em\raisebox{-0.05ex}{\scalebox{1.35}{\RBsymfamily\symbol{#1}}}\kern0.04em}
+\renewcommand\RBflat{\RBsym{"ED60}}
+\renewcommand\RBsharp{\RBsym{"ED62}}
+\renewcommand\RBmaj{\RBsym{"E873}}
+\renewcommand\RBhalfdim{\RBsym{"E871}}
+\renewcommand\RBdim{\RBsym{"E870}}
+\renewcommand\RBminus{{\RBchordfamily -}}
+\renewcommand\RBslash{{\RBchordfamily /}}
+\renewcommand\RBrepeat{{\RBchordfamily\LARGE\symbol{"25}}}
